@@ -1750,8 +1750,15 @@ class TestModuleLogger:
     def test_with_table_context_manager_success(self) -> None:
         """Restore nested table overrides on normal exit without changing the logger default."""
         module_logger = create_module_logger(table="default")
+        context = module_logger.with_table("outer")
 
-        with module_logger.with_table("outer"):
+        assert isinstance(context, log.TableContextManager)
+        assert context.logger is module_logger
+        assert context.table == "outer"
+        assert context._token is None
+        with context as entered:
+            assert entered is context
+            assert context._token is not None
             assert module_logger._table_override.get() == "outer"
             with module_logger.with_table(""):
                 assert module_logger._table_override.get() == ""
@@ -1784,26 +1791,46 @@ class TestModuleLogger:
         assert module_logger.table == "default"
 
     def test_with_table_decorator_success(self) -> None:
-        """Use with_table as a decorator to set table for entire function."""
+        """Preserve callable metadata, arguments and results while restoring nested tables."""
         module_logger = create_module_logger(table="default")
-        tables: list[str] = []
+        tables: list[str | None] = []
 
         @module_logger.with_table("also_decorated")
-        def another_decorated_function() -> None:
+        def another_decorated_function(value: int, *, multiplier: int = 2) -> int:
             """Function decorated with with_table."""
-            tables.append(module_logger._table_override.get())  # type: ignore [arg-type]
+            tables.append(module_logger._table_override.get())
+            return value * multiplier
 
-        @module_logger.with_table("decorated")
-        def decorated_function() -> None:
+        def operation(value: int, *, multiplier: int = 2) -> int:
             """Function decorated with with_table."""
-            tables.append(module_logger._table_override.get())  # type: ignore [arg-type]
-            another_decorated_function()
-            tables.append(module_logger._table_override.get())  # type: ignore [arg-type]
+            tables.append(module_logger._table_override.get())
+            result = another_decorated_function(value, multiplier=multiplier)
+            assert isinstance(result, int)
+            tables.append(module_logger._table_override.get())
+            return result
 
-        tables.append(module_logger._table_override.get())  # type: ignore [arg-type]
-        decorated_function()
-        tables.append(module_logger._table_override.get())  # type: ignore [arg-type]
-        assert tables == [None, "decorated", "also_decorated", "decorated", None]
+        decorated_function = module_logger.with_table("decorated")(operation)
+        assert decorated_function.__name__ == operation.__name__
+        assert decorated_function.__doc__ == operation.__doc__
+        assert inspect.signature(decorated_function) == inspect.signature(operation)
+        assert inspect.unwrap(decorated_function) is operation
+
+        tables.append(module_logger._table_override.get())
+        assert decorated_function(5, multiplier=4) == 20
+        tables.append(module_logger._table_override.get())
+        assert decorated_function(3) == 6
+        tables.append(module_logger._table_override.get())
+        assert tables == [
+            None,
+            "decorated",
+            "also_decorated",
+            "decorated",
+            None,
+            "decorated",
+            "also_decorated",
+            "decorated",
+            None,
+        ]
         assert module_logger._table_override.get() is None
         assert module_logger.table == "default"
 

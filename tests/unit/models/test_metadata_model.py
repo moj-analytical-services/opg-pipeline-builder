@@ -48,7 +48,7 @@ class TestColumn:
     def test_column_valid(self) -> None:
         """Test that a column with valid attributes is created correctly."""
         table = create_table_metadata(
-            name="test_table",
+            table_name="test_table",
             file_formats=[
                 create_file_format(stage="raw"),
                 create_file_format(stage="curated"),
@@ -623,7 +623,7 @@ class TestTableMetaData:
     def test_table_metadata_valid(self) -> None:
         """Test that creating valid table metadata works correctly."""
         table_metadata = create_table_metadata(
-            name="test_table",
+            table_name="test_table",
             file_formats=[
                 create_file_format(stage="raw"),
                 create_file_format(stage="curated"),
@@ -640,7 +640,7 @@ class TestTableMetaData:
     def test_table_metadata_all_fields_unique_valid(self) -> None:
         """Test that all fields in the table metadata are unique."""
         create_table_metadata(
-            name="test_table",
+            table_name="test_table",
             file_formats=[
                 create_file_format(stage="raw"),
                 create_file_format(stage="curated"),
@@ -1326,6 +1326,19 @@ def test_output_metadata_as_csv() -> None:
 
     (output_path / "metadata.csv").unlink()
     output_path.rmdir()
+
+
+def test_table_metadata_requires_table_name_key() -> None:
+    """Reject the old table-level name key."""
+    with pytest.raises(ValidationError) as error:
+        m.TableMetaData.model_validate(
+            {"name": "test_table", "description": "", "file_formats": [], "columns": []}
+        )
+
+    assert {(item["loc"], item["type"]) for item in error.value.errors()} == {
+        (("table_name",), "missing"),
+        (("name",), "extra_forbidden"),
+    }
 
 
 def test_metadata_models_forbid_extra_fields() -> None:

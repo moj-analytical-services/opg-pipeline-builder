@@ -29,7 +29,7 @@ from opg_pipeline_builder.models import modelling_exceptions as exc
 from opg_pipeline_builder.models.utils import field_name, table_name
 from opg_pipeline_builder.validation.validators import is_valid_identifier
 
-log = ModuleLogger(logger=getLogger(__name__), process="Metadata validation", table="")
+log = ModuleLogger(logger=getLogger(__name__), process="Metadata validation")
 
 
 class Column(BaseModel):
@@ -244,7 +244,7 @@ class TableMetaData(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    table_name: str = Field(validation_alias=AliasChoices("table_name", "name"))
+    table_name: str
     description: str
     file_formats: list[FileFormat]
     columns: list[Column]
@@ -259,7 +259,7 @@ class TableMetaData(BaseModel):
             if count > 1:
                 duplicate = True
                 err = f"Duplicate column name found: '{column}'"
-                log.error(err, table=self.table_name, field=column)
+                log.error(err, field=column)
         if duplicate:
             err = "One or more columns are defined twice for the same table"
             log.error(err, table=self.table_name)
@@ -404,24 +404,24 @@ class MetaData(BaseModel):
     pipeline: str
     tables: dict[str, TableMetaData]
 
-    def get_table_metadata(self, tbl_name: str) -> TableMetaData:
+    def get_table_metadata(self, table: str) -> TableMetaData:
         """Retrieve the TableMetaData object for a specific table.
 
         Args:
-            tbl_name (str): Table to retrieve
+            table (str): Table to retrieve
 
         Returns:
             TableMetaData: The TableMetaData object
 
         """
-        table = self.tables.get(tbl_name, None)
+        ret_table = self.tables.get(table, None)
 
-        if not table:
-            err = f"Table '{tbl_name}' is not configured in the metadata for '{self.pipeline}'"
-            log.error(err, process="Get table", table=tbl_name)
+        if not ret_table:
+            err = f"Table '{table}' is not configured in the metadata for '{self.pipeline}'"
+            log.error(err, process="Get table", table=table)
             raise exc.InvalidTableError(err)
 
-        return table
+        return ret_table
 
     def create_reference_table_for_tables(self) -> list[pl.DataFrame]:
         """Create reference tables for all tables in the metadata.
@@ -507,45 +507,54 @@ class MetaData(BaseModel):
         return pd.concat(output_dfs)
 
 
-def load_metadata(metadata_path: Path, pipeline_name: str) -> MetaData:
+def load_metadata(metadata_path: Path, pipeline: str) -> MetaData:
     """Load a metadata file and convert it into the Pydantic model.
 
     Args:
-        pipeline_name (str): The name of the pipeline to load metadata for
+        pipeline (str): The name of the pipeline to load metadata for
         metadata_path (Path): The base path where metadata files are stored
 
     Returns:
         MetaData: The Metadata object
     """
-    msg = f"Loading metadata for pipeline: '{pipeline_name}'."
-    log.info(msg, process="Load metadata", stage="Start")
+    log.info("Loading '%s' metadata", pipeline, process="Load metadata", stage="Start")
 
-    db_metadata_files = list((metadata_path / pipeline_name).glob("*.json"))
+    pipeline_metadata_files = list((metadata_path / pipeline).glob("*.json"))
 
-    if not db_metadata_files:
-        err = f"No metadata was found for pipeline: '{pipeline_name}'."
-        log.error(err, process="Load metadata")
+    if not pipeline_metadata_files:
+        err = f"No metadata was found for pipeline: '{pipeline}'."
+        log.error(err, process="Load metadata", stage="End")
         raise FileNotFoundError(err)
 
     pipeline_metadata: dict[str, Any] = {}
 
-    for file in db_metadata_files:
-        with (file).open(encoding="utf-8", mode="r") as json_file:
-            msg = f"Validating metadata for table: '{file.stem}'."
-            log.info(msg, process="Load metadata", table=file.stem)
-
-            metadata_file = json.load(json_file)
-            pipeline_metadata[file.stem] = TableMetaData.model_validate(
-                metadata_file,
-                context={
-                    "table_name": metadata_file.get(
-                        "table_name", metadata_file.get("name", file.stem)
-                    )
-                },
+    for table in pipeline_metadata_files:
+        with (
+            log.with_table(table.stem),
+            (table).open(encoding="utf-8", mode="r") as json_file,
+        ):
+            log.info(
+                "Validating '%s' metadata",
+                table,
+                process="Validating metadata",
+                stage="Start",
             )
 
-    log.info("Finished loading metadata.", process="Load metadata", stage="End")
-    return MetaData(pipeline=pipeline_name, tables=pipeline_metadata)
+            metadata_file: dict[str, Any] = json.load(json_file)
+            metadata_file["table_name"] = table.stem
+            pipeline_metadata[table.stem] = TableMetaData.model_validate(metadata_file)
+
+            log.info(
+                "Finished validating '%s' metadata",
+                table,
+                process="Validating metadata",
+                stage="End",
+            )
+
+    log.info(
+        "Finished loading '%s' metadata", pipeline, process="Load metadata", stage="End"
+    )
+    return MetaData(pipeline=pipeline, tables=pipeline_metadata)
 
 
 def output_metadata_as_csv(

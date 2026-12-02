@@ -68,7 +68,7 @@ def create_file_format(
 
 
 def create_table_metadata(
-    name: str,
+    table_name: str,
     file_formats: list[m.FileFormat],
     columns: list[m.Column],
     description: str = "description",
@@ -77,13 +77,13 @@ def create_table_metadata(
     """Create a TableMetaData instance with the given parameters."""
     return m.TableMetaData.model_validate(
         {
-            "table_name": name,
+            "table_name": table_name,
             "description": description,
             "file_formats": file_formats,
             "columns": columns,
             **extra_fields,
         },
-        context={"table_name": name},
+        context={"table_name": table_name},
     )
 
 

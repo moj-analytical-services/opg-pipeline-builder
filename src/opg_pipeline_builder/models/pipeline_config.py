@@ -17,7 +17,9 @@ from opg_pipeline_builder.validation.validators import (
 )
 
 log = ModuleLogger(
-    logger=getLogger(__name__), process="Validating model", table="Pipeline config"
+    logger=getLogger(__name__),
+    process="Validating pipeline config",
+    table="Pipeline config",
 )
 
 
@@ -43,7 +45,7 @@ class PipelineConfig(BaseModel):
         """Validate the pipeline name is a valid SQL/Athena identifier."""
         err = is_valid_identifier(value)
         if err:
-            err = f"Pipeline name '{value}' is invalid: {err}."
+            err = f"Pipeline name '{value}' is invalid: {err}"
             log.error(err, field=field_name(info))
             raise exc.InvalidPipelineNameError(err)
 
@@ -55,7 +57,7 @@ class PipelineConfig(BaseModel):
         """Validate the land, archive, and curated paths."""
         err = is_valid_s3_path_template(value, field_name(info))
         if err:
-            err = f"S3 path for field '{field_name(info)}' is invalid: {err}."
+            err = f"S3 path for field '{field_name(info)}' is invalid: {err}"
             log.error(err, field=field_name(info))
             raise exc.InvalidPathError(err)
 

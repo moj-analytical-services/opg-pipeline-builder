@@ -31,7 +31,7 @@ class TestPipelineConfig:
             pytest.raises(
                 exc.InvalidPipelineNameError,
                 match=re.escape(
-                    "Pipeline name '1_invalid_name' is invalid: Invalid identifier."
+                    "Pipeline name '1_invalid_name' is invalid: Invalid identifier"
                 ),
             ),
         ):
@@ -40,8 +40,8 @@ class TestPipelineConfig:
         assert mock_valid.call_count == 1
         assert_log_record(
             caplog,
-            message="Pipeline name '1_invalid_name' is invalid: Invalid identifier.",
-            process="Validating model",
+            message="Pipeline name '1_invalid_name' is invalid: Invalid identifier",
+            process="Validating pipeline config",
             table="Pipeline config",
             field="name",
             stage="Processing",
@@ -78,7 +78,7 @@ class TestPipelineConfig:
             pytest.raises(
                 exc.InvalidPathError,
                 match=re.escape(
-                    "S3 path for field 'land_path' is invalid: Error found."
+                    "S3 path for field 'land_path' is invalid: Error found"
                 ),
             ),
         ):
@@ -86,8 +86,8 @@ class TestPipelineConfig:
         assert mock_valid.call_count == 1
         assert_log_record(
             caplog,
-            message="S3 path for field 'land_path' is invalid: Error found.",
-            process="Validating model",
+            message="S3 path for field 'land_path' is invalid: Error found",
+            process="Validating pipeline config",
             table="Pipeline config",
             field="land_path",
             stage="Processing",

@@ -34,14 +34,14 @@ def test_create_run_config(caplog: pytest.LogCaptureFixture) -> None:
     assert_log_record(
         caplog,
         "Creating run config",
-        process="Run validation",
+        process="Create run config",
         table="run_config",
         stage="Start",
     )
     assert_log_record(
         caplog,
         "Run config created",
-        process="Run validation",
+        process="Create run config",
         table="run_config",
         stage="End",
     )
@@ -63,21 +63,21 @@ def test_create_run_config_mismatched_pipeline_name(
     settings = SettingsConfig(ENV="test", PIPELINE_NAME="test_pipeline")
     with pytest.raises(
         ValueError,
-        match="Pipeline name 'wrong_pipeline' does not match settings PIPELINE_NAME 'test_pipeline'",
+        match="Configured pipeline name 'wrong_pipeline' does not match settings PIPELINE_NAME 'test_pipeline'",
     ):
         create_run_config(pipeline=pipeline, settings=settings)
 
     assert_log_record(
         caplog,
         "Creating run config",
-        process="Run validation",
+        process="Create run config",
         table="run_config",
         stage="Start",
     )
     assert_log_record(
         caplog,
-        "Pipeline name 'wrong_pipeline' does not match settings PIPELINE_NAME 'test_pipeline'",
-        process="Run validation",
+        "Configured pipeline name 'wrong_pipeline' does not match settings PIPELINE_NAME 'test_pipeline'",
+        process="Create run config",
         table="run_config",
         stage="Processing",
     )

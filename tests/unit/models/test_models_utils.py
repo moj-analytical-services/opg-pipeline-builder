@@ -8,18 +8,6 @@ from opg_pipeline_builder.models import utils as u
 from tests.test_utils import assert_log_record
 
 
-def test_table_name_exists() -> None:
-    """Test that the table name is correctly extracted from the validation context."""
-    info = Mock(spec=ValidationInfo, context={"table_name": "test_table"})
-    assert u.table_name(info) == "test_table"
-
-
-def test_table_name_not_exists() -> None:
-    """Test that an empty string is returned when the table name is not in the validation context."""
-    info = Mock(spec=ValidationInfo, context={})
-    assert u.table_name(info) == ""
-
-
 def test_field_name_exists() -> None:
     """Test that the field name is correctly extracted from the validation context."""
     info = Mock(spec=ValidationInfo, context={}, field_name="test_field")
@@ -77,4 +65,9 @@ def test_render_s3_path_invalid(caplog: pytest.LogCaptureFixture) -> None:
             "s3://bucket-name/{{ env }}/{{ db }}/land", env="dev", db="test_db"
         )
     assert mock_render.call_count == 1
-    assert_log_record(caplog, "Invalid S3 path: Error Found", process="Render S3 path")
+    assert_log_record(
+        caplog,
+        "Invalid S3 path: Error Found",
+        process="Render S3 path",
+        field="s3_path",
+    )

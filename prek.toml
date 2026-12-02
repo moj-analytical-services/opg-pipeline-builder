@@ -105,7 +105,7 @@ hooks = [
       "-s",
       "B101"
     ],
-    additional_dependencies = ["pb92f877e55c372a1f06bfbf3514589a9d7d1be4f7  # v1.5.1r"]
+    additional_dependencies = ["pbr"]  # v1.5.1r
   }
 ]
 

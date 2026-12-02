@@ -6,9 +6,9 @@ from pydantic import BaseModel, ValidationInfo, field_validator
 
 from opg_pipeline_builder.constants import ALLOWED_STATUSES
 from opg_pipeline_builder.logging import ModuleLogger
-from opg_pipeline_builder.models.utils import field_name, table_name
+from opg_pipeline_builder.models.utils import field_name
 
-log = ModuleLogger(logger=getLogger(__name__), process="Settings validation")
+log = ModuleLogger(logger=getLogger(__name__), process="State tracker validation")
 
 
 class DataDeliveryTracker(BaseModel):
@@ -28,7 +28,7 @@ class DataDeliveryTracker(BaseModel):
         """Validate that the status is one of the allowed statuses."""
         if value not in ALLOWED_STATUSES:
             err = f"Status '{value}' is not allowed. Must be one of {ALLOWED_STATUSES}."
-            log.error(err, table=table_name(info), field=field_name(info))
+            log.error(err, field=field_name(info))
             raise ValueError(err)
         return value
 
@@ -51,7 +51,7 @@ class TableTracker(BaseModel):
         """Validate that the status is one of the allowed statuses."""
         if value not in ALLOWED_STATUSES:
             err = f"Status '{value}' is not allowed. Must be one of {ALLOWED_STATUSES}."
-            log.error(err, table=table_name(info), field=field_name(info))
+            log.error(err, field=field_name(info))
             raise ValueError(err)
         return value
 
@@ -80,7 +80,7 @@ class FileTracker(BaseModel):
         """Validate that the status is one of the allowed statuses."""
         if value not in ALLOWED_STATUSES:
             err = f"Status '{value}' is not allowed. Must be one of {ALLOWED_STATUSES}."
-            log.error(err, table=table_name(info), field=field_name(info))
+            log.error(err, field=field_name(info))
             raise ValueError(err)
         return value
 
@@ -109,7 +109,7 @@ class RunSourceFileTracker(BaseModel):
         """Validate that the status is one of the allowed statuses."""
         if value not in ALLOWED_STATUSES:
             err = f"Status '{value}' is not allowed. Must be one of {ALLOWED_STATUSES}."
-            log.error(err, table=table_name(info), field=field_name(info))
+            log.error(err, field=field_name(info))
             raise ValueError(err)
         return value
 
@@ -139,7 +139,7 @@ class RunTracker(BaseModel):
         """Validate that the status is one of the allowed statuses."""
         if value not in ALLOWED_STATUSES:
             err = f"Status '{value}' is not allowed. Must be one of {ALLOWED_STATUSES}."
-            log.error(err, table=table_name(info), field=field_name(info))
+            log.error(err, field=field_name(info))
             raise ValueError(err)
         return value
 
@@ -162,18 +162,22 @@ def create_run_tracker(
     log_location: str,
 ) -> RunTracker:
     """Create a new RunTracker instance."""
-    return RunTracker(
-        pipeline_name=pipeline_name,
-        data_delivery_period=data_delivery_period,
-        attempt_no=attempt_no,
-        run_start=run_start,
-        run_end=run_end,
-        run_id=run_id,
-        purpose=purpose,
-        status=status,
-        lease_expires_at=lease_expires_at,
-        log_location=log_location,
-    )
+    with log.with_table("run_tracker"):
+        log.info("Creating RunTracker", process="Create run tracker", stage="Start")
+        tracker = RunTracker(
+            pipeline_name=pipeline_name,
+            data_delivery_period=data_delivery_period,
+            attempt_no=attempt_no,
+            run_start=run_start,
+            run_end=run_end,
+            run_id=run_id,
+            purpose=purpose,
+            status=status,
+            lease_expires_at=lease_expires_at,
+            log_location=log_location,
+        )
+        log.info("Creating RunTracker", process="Create run tracker", stage="End")
+        return tracker
 
 
 class PipelineRunTracker(BaseModel):
@@ -211,6 +215,6 @@ class MaintenanceRunTracker(BaseModel):
         """Validate that the status is one of the allowed statuses."""
         if value not in ALLOWED_STATUSES:
             err = f"Status '{value}' is not allowed. Must be one of {ALLOWED_STATUSES}."
-            log.error(err, table=table_name(info), field=field_name(info))
+            log.error(err, field=field_name(info))
             raise ValueError(err)
         return value

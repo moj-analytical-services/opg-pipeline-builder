@@ -45,7 +45,7 @@ class TestPipelineConfig:
             caplog,
             message="Pipeline name '1_invalid_name' is invalid: Invalid identifier",
             process="Validating pipeline config",
-            table="pipeline config",
+            table="pipeline_config",
             field="name",
             stage="Processing",
         )
@@ -91,7 +91,7 @@ class TestPipelineConfig:
             caplog,
             message="S3 path for field 'land_path' is invalid: Error found",
             process="Validating pipeline config",
-            table="pipeline config",
+            table="pipeline_config",
             field="land_path",
             stage="Processing",
         )
@@ -121,14 +121,14 @@ def test_load_pipeline_config_success(
     assert_log_record(
         caplog,
         f"Loading '{pipeline_config.name}' pipeline configuration",
-        table="pipeline config",
+        table="pipeline_config",
         process="Load pipeline config",
         stage="Start",
     )
     assert_log_record(
         caplog,
         f"Loaded '{pipeline_config.name}' pipeline configuration",
-        table="pipeline config",
+        table="pipeline_config",
         process="Load pipeline config",
         stage="End",
     )
@@ -147,13 +147,13 @@ def test_load_pipeline_config_file_not_found(
         caplog,
         f"Loading '{pipeline_name}' pipeline configuration",
         process="Load pipeline config",
-        table="pipeline config",
+        table="pipeline_config",
         stage="Start",
     )
     assert_log_record(
         caplog,
         f"Configuration for pipeline '{pipeline_name}' not found in {tmp_path}",
-        table="pipeline config",
+        table="pipeline_config",
         process="Load pipeline config",
     )
 
@@ -175,13 +175,13 @@ def test_load_pipeline_config_yaml_error(
     assert_log_record(
         caplog,
         f"Loading '{pipeline_config.name}' pipeline configuration",
-        table="pipeline config",
+        table="pipeline_config",
         process="Load pipeline config",
         stage="Start",
     )
     assert_log_record(
         caplog,
         f"Failed to parse '{pipeline_config.name}' pipeline configuration: mocked error",
-        table="pipeline config",
+        table="pipeline_config",
         process="Load pipeline config",
     )

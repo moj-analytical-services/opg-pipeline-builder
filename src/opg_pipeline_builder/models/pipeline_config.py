@@ -19,7 +19,7 @@ from opg_pipeline_builder.validation.validators import (
 )
 
 log = ModuleLogger(
-    logger=getLogger(__name__), table="pipeline config", process="Load pipeline config"
+    logger=getLogger(__name__), table="pipeline_config", process="Load pipeline config"
 )
 
 

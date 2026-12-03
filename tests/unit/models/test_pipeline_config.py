@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from opg_pipeline_builder.models import modelling_exceptions as exc
 from opg_pipeline_builder.models.pipeline_config import load_pipeline_config
@@ -184,4 +185,24 @@ def test_load_pipeline_config_yaml_error(
         f"Failed to parse '{pipeline_config.name}' pipeline configuration: mocked error",
         table="pipeline_config",
         process="Load pipeline config",
+    )
+
+
+def test_load_pipeline_config_invalid_model(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that valid YAML missing required configuration raises ValidationError."""
+    pipeline_name = "test_pipeline"
+    config_path = tmp_path / f"{pipeline_name}.yml"
+    output_yaml_data(config_path, {"name": pipeline_name})
+
+    with pytest.raises(ValidationError):
+        load_pipeline_config(tmp_path, pipeline_name)
+
+    assert_log_record(
+        caplog,
+        f"Loading '{pipeline_name}' pipeline configuration",
+        table="pipeline_config",
+        process="Load pipeline config",
+        stage="Start",
     )

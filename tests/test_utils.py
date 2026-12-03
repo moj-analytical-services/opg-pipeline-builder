@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 from typing import Any, Literal
 
@@ -97,7 +96,7 @@ def create_table_metadata(
 
 def create_settings_config() -> SettingsConfig:
     """Create a SettingsConfig instance with default or provided values."""
-    return SettingsConfig()
+    return SettingsConfig(ENV="test", PIPELINE="test_pipeline")
 
 
 ##########################
@@ -132,15 +131,15 @@ def create_pipeline_config(
 
 
 def create_run_config(
-    pipeline_name: str = "test_pipeline",
+    name: str = "test_pipeline",
     land_path: str = "s3://bucket-name/{{ env }}/{{ db }}/land/table-name",
     archive_path: str = "s3://bucket-name/{{ env }}/{{ db }}/archive/table-name",
     curated_path: str = "s3://bucket-name/{{ env }}/{{ db }}/curated/table-name",
 ) -> RunConfig:
     """Create a RunConfig instance with default or provided values."""
     return RunConfig(
-        env=os.environ.get("ENV", "test"),
-        name=pipeline_name,
+        env="test",
+        name=name,
         land_path=land_path,
         archive_path=archive_path,
         curated_path=curated_path,
@@ -170,11 +169,11 @@ def assert_log_record(
     stage: Literal["Start", "Processing", "End"] = "Processing",
 ) -> None:
     """Assert that a log message has the expected structured metadata."""
-    record = next(record for record in caplog.records if record.getMessage() == message)
-    if not record:
-        err = f"Log message '{message}' not found"
-        raise AssertionError(err)
-    assert record.__dict__["custom_fields"] == CustomLogFields(
+    record = next(
+        (record for record in caplog.records if record.getMessage() == message), None
+    )
+    assert record is not None, f"Log message '{message}' not found"
+    assert getattr(record, "custom_fields", None) == CustomLogFields(
         process=process,
         table=table,
         field=field,

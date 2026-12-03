@@ -19,7 +19,7 @@ def test_settings_config_env_valid(env: str, monkeypatch: pytest.MonkeyPatch) ->
     assert env == config.ENV
 
 
-@pytest.mark.parametrize(("env"), [("invalid_env"), ("staging")])
+@pytest.mark.parametrize("env", ["invalid_env", "staging"])
 def test_settings_config_env_invalid(
     env: str, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -48,8 +48,12 @@ def test_settings_config_required_settings(
     missing_settings: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Test that missing required settings raise a validation error."""
-    for setting in missing_settings:
-        monkeypatch.delenv(setting)
+    values = {"ENV": "test", "PIPELINE": "test_pipeline"}
+    for setting, value in values.items():
+        if setting in missing_settings:
+            monkeypatch.delenv(setting, raising=False)
+        else:
+            monkeypatch.setenv(setting, value)
 
     with pytest.raises(ValidationError) as exc_info:
         SettingsConfig()

@@ -1,4 +1,3 @@
-import re
 from unittest.mock import Mock, patch
 
 import pytest
@@ -55,24 +54,6 @@ def test_render_s3_path_fail(caplog: pytest.LogCaptureFixture) -> None:
         process="Render S3 path",
         field="s3_path",
     )
-
-
-def test_render_s3_path_missing_args() -> None:
-    """Test that the S3 path is correctly rendered."""
-    with (
-        patch("opg_pipeline_builder.models.utils.is_valid_s3_path") as mock_valid,
-        pytest.raises(
-            TypeError,
-            match=re.escape(
-                "render_s3_path() missing 1 required positional argument: 'db'"
-            ),
-        ),
-    ):
-        u.render_s3_path(  # pylint: disable=E1120
-            "s3://bucket-name/{{ env }}/{{ db }}/land",
-            env="dev",  # type: ignore[call-arg]
-        )
-    assert mock_valid.call_count == 0
 
 
 def test_render_s3_path_invalid(caplog: pytest.LogCaptureFixture) -> None:

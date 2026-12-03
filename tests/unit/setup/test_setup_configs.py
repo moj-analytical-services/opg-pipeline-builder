@@ -1,5 +1,5 @@
 from pathlib import Path
-from unittest.mock import call, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -43,12 +43,13 @@ def test_setup_run_config(caplog: pytest.LogCaptureFixture) -> None:
         run_config.curated_path
         == "s3://bucket-name/{{ env }}/{{ db }}/curated/table-name"
     )
-    assert mock_pipeline.call_args_list == [
-        call(config_dir=Path("fake/path"), name="test_pipeline")
-    ]
-    assert mock_run.call_args_list == [
-        call(pipeline=mock_pipeline.return_value, settings=mock_settings.return_value)
-    ]
+    mock_settings.assert_called_once_with()
+    mock_pipeline.assert_called_once_with(
+        config_dir=Path("fake/path"), name="test_pipeline"
+    )
+    mock_run.assert_called_once_with(
+        pipeline=mock_pipeline.return_value, settings=mock_settings.return_value
+    )
     assert_log_record(
         caplog,
         "Beginning configuration",

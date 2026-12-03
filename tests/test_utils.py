@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any, Literal
 
@@ -7,6 +8,8 @@ import yaml
 from opg_pipeline_builder.logging.log import CustomLogFields
 from opg_pipeline_builder.models import metadata_model as m
 from opg_pipeline_builder.models.pipeline_config import PipelineConfig
+from opg_pipeline_builder.models.run_config import RunConfig
+from opg_pipeline_builder.models.settings_config import SettingsConfig
 
 
 ##################################
@@ -88,6 +91,16 @@ def create_table_metadata(
 
 
 ##########################
+# CREATE SETTINGS CONFIG #
+##########################
+
+
+def create_settings_config() -> SettingsConfig:
+    """Create a SettingsConfig instance with default or provided values."""
+    return SettingsConfig()
+
+
+##########################
 # CREATE PIPELINE CONFIG #
 ##########################
 
@@ -110,6 +123,27 @@ def create_pipeline_config(
         curated_path=curated_path,
         github_repo=github_repo,
         data_cadence=data_cadence,
+    )
+
+
+#####################
+# CREATE RUN CONFIG #
+#####################
+
+
+def create_run_config(
+    pipeline_name: str = "test_pipeline",
+    land_path: str = "s3://bucket-name/{{ env }}/{{ db }}/land/table-name",
+    archive_path: str = "s3://bucket-name/{{ env }}/{{ db }}/archive/table-name",
+    curated_path: str = "s3://bucket-name/{{ env }}/{{ db }}/curated/table-name",
+) -> RunConfig:
+    """Create a RunConfig instance with default or provided values."""
+    return RunConfig(
+        env=os.environ.get("ENV", "test"),
+        name=pipeline_name,
+        land_path=land_path,
+        archive_path=archive_path,
+        curated_path=curated_path,
     )
 
 

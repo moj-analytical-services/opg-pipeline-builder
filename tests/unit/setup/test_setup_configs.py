@@ -34,10 +34,7 @@ def test_setup_run_config(caplog: pytest.LogCaptureFixture) -> None:
 
     assert run_config.env == "test"
     assert run_config.name == "test_pipeline"
-    assert (
-        run_config.land_path
-        == "s3://bucket-name/{{ env }}/{{ db }}/land/table-name"
-    )
+    assert run_config.land_path == "s3://bucket-name/{{ env }}/{{ db }}/land/table-name"
     assert (
         run_config.archive_path
         == "s3://bucket-name/{{ env }}/{{ db }}/archive/table-name"

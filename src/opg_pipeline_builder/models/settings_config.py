@@ -10,7 +10,9 @@ from opg_pipeline_builder.logging import ModuleLogger
 from opg_pipeline_builder.models.modelling_exceptions import InvalidEnvironmentError
 from opg_pipeline_builder.models.utils import field_name
 
-log = ModuleLogger(logger=getLogger(__name__), process="Load DAG settings")
+log = ModuleLogger(
+    logger=getLogger(__name__), process="Load DAG settings", table="settings"
+)
 
 
 class SettingsConfig(BaseSettings):
@@ -34,3 +36,11 @@ class SettingsConfig(BaseSettings):
             log.error(err, field=field_name(info))
             raise InvalidEnvironmentError(err)
         return value
+
+
+def create_settings_config() -> SettingsConfig:
+    """Create and return a SettingsConfig instance."""
+    log.info("Loading DAG settings", stage="Start")
+    settings = SettingsConfig()
+    log.info("Loaded DAG settings", stage="End")
+    return settings

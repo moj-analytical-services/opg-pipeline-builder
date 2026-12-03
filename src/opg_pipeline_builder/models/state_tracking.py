@@ -208,13 +208,3 @@ class MaintenanceRunTracker(BaseModel):
     maintenance_operation_performance: list[str]
     maintenance_deferred_operations: list[str]
     metrics_location: str
-
-    @field_validator("status")
-    @classmethod
-    def validate_status(cls, value: str, info: ValidationInfo) -> str:
-        """Validate that the status is one of the allowed statuses."""
-        if value not in ALLOWED_STATUSES:
-            err = f"Status '{value}' is not allowed. Must be one of {ALLOWED_STATUSES}."
-            log.error(err, field=field_name(info))
-            raise ValueError(err)
-        return value

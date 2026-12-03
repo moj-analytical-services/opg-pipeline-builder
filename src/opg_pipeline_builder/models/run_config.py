@@ -28,8 +28,8 @@ def create_run_config(pipeline: PipelineConfig, settings: SettingsConfig) -> Run
     """Create a run config from the pipeline and settings config."""
     log.info("Creating run config", stage="Start")
 
-    if pipeline.name != settings.PIPELINE_NAME:
-        err = f"Configured pipeline name '{pipeline.name}' does not match settings PIPELINE_NAME '{settings.PIPELINE_NAME}'"
+    if pipeline.name != settings.PIPELINE:
+        err = f"Configured pipeline name '{pipeline.name}' does not match settings PIPELINE '{settings.PIPELINE}'"
         log.error(err)
         raise ValueError(err)
 

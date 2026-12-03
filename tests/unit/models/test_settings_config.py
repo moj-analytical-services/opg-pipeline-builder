@@ -12,7 +12,7 @@ from tests.test_utils import assert_log_record
 def test_settings_config_env_valid(env: str) -> None:
     """Test that the environment setting in the settings config is valid."""
     os.environ["ENV"] = env
-    os.environ["PIPELINE_NAME"] = "test_pipeline"
+    os.environ["PIPELINE"] = "test_pipeline"
     config = SettingsConfig()
     assert env == config.ENV
 
@@ -23,7 +23,7 @@ def test_settings_config_env_invalid(
 ) -> None:
     """Test that an invalid environment setting raises an error."""
     os.environ["ENV"] = env
-    os.environ["PIPELINE_NAME"] = "test_pipeline"
+    os.environ["PIPELINE"] = "test_pipeline"
     with pytest.raises(
         InvalidEnvironmentError, match=f"ENV must be one of {', '.join(ALLOWED_ENVS)}"
     ):

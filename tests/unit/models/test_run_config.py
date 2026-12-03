@@ -40,6 +40,30 @@ def test_create_run_config(caplog: pytest.LogCaptureFixture) -> None:
     )
     assert_log_record(
         caplog,
+        "Rendering S3 land path",
+        process="Create run config",
+        table="run_config",
+        field="land_path",
+        stage="Processing",
+    )
+    assert_log_record(
+        caplog,
+        "Rendering S3 archive path",
+        process="Create run config",
+        table="run_config",
+        field="archive_path",
+        stage="Processing",
+    )
+    assert_log_record(
+        caplog,
+        "Rendering S3 curated path",
+        process="Create run config",
+        table="run_config",
+        field="curated_path",
+        stage="Processing",
+    )
+    assert_log_record(
+        caplog,
         "Run config created",
         process="Create run config",
         table="run_config",
@@ -60,10 +84,10 @@ def test_create_run_config_mismatched_pipeline_name(
         github_repo="https://github.com/user/repo",
         data_cadence="daily",
     )
-    settings = SettingsConfig(ENV="test", PIPELINE_NAME="test_pipeline")
+    settings = SettingsConfig(ENV="test", PIPELINE="test_pipeline")
     with pytest.raises(
         ValueError,
-        match="Configured pipeline name 'wrong_pipeline' does not match settings PIPELINE_NAME 'test_pipeline'",
+        match="Configured pipeline name 'wrong_pipeline' does not match settings PIPELINE 'test_pipeline'",
     ):
         create_run_config(pipeline=pipeline, settings=settings)
 
@@ -76,7 +100,7 @@ def test_create_run_config_mismatched_pipeline_name(
     )
     assert_log_record(
         caplog,
-        "Configured pipeline name 'wrong_pipeline' does not match settings PIPELINE_NAME 'test_pipeline'",
+        "Configured pipeline name 'wrong_pipeline' does not match settings PIPELINE 'test_pipeline'",
         process="Create run config",
         table="run_config",
         stage="Processing",

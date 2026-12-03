@@ -10,16 +10,14 @@ from opg_pipeline_builder.logging import ModuleLogger
 from opg_pipeline_builder.models.modelling_exceptions import InvalidEnvironmentError
 from opg_pipeline_builder.models.utils import field_name
 
-log = ModuleLogger(
-    logger=getLogger(__name__), process="Settings validation", table="settings"
-)
+log = ModuleLogger(logger=getLogger(__name__), process="Load DAG settings")
 
 
 class SettingsConfig(BaseSettings):
     """Extract setting from the DAG via environment variables."""
 
     ENV: str
-    PIPELINE_NAME: str
+    PIPELINE: str
 
     model_config = SettingsConfigDict(
         env_file=".env",

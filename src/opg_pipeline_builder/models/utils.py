@@ -6,13 +6,7 @@ from pydantic import ValidationInfo
 from opg_pipeline_builder.logging.log import ModuleLogger
 from opg_pipeline_builder.validation.validators import is_valid_s3_path
 
-log = ModuleLogger(logger=getLogger(__name__), process="Render S3 path")
-
-
-def table_name(info: ValidationInfo) -> str:
-    """Extract the table name from the validation context."""
-    table: str = (info.context or {}).get("table_name", "")
-    return table
+log = ModuleLogger(logger=getLogger(__name__))
 
 
 def field_name(info: ValidationInfo) -> str:
@@ -22,13 +16,18 @@ def field_name(info: ValidationInfo) -> str:
 
 def render_s3_path(s3_path: str, env: str, db: str) -> str:
     """Render an S3 path using Jinja2 templates and the provided context."""
-    template_path: Template = Template(s3_path, undefined=StrictUndefined)
-    rendered_path = template_path.render(env=env, db=db)
+    try:
+        template_path: Template = Template(s3_path, undefined=StrictUndefined)
+        rendered_path = template_path.render(env=env, db=db)
+    except Exception as e:
+        msg = f"Error rendering S3 path: {e}"
+        log.error(msg, process="Render S3 path", field="s3_path")
+        raise ValueError(msg) from e
 
     err = is_valid_s3_path(rendered_path, db)
     if err:
-        message = f"Invalid S3 path: {err}"
-        log.error(message)
-        raise ValueError(message)
+        msg = f"Invalid S3 path: {err}"
+        log.error(msg, process="Render S3 path", field="s3_path")
+        raise ValueError(msg)
 
     return rendered_path

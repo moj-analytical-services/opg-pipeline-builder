@@ -1,6 +1,7 @@
 # pylint: disable=protected-access
 
 import re
+from collections.abc import Generator
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -20,35 +21,20 @@ from tests.test_utils import (
     create_table_metadata,
 )
 
-PROCESS = "Metadata validation"
+
+@pytest.fixture(autouse=True)
+def set_table_name() -> Generator[None]:
+    with m.log.with_table("test_table"):
+        yield
 
 
 class TestColumn:
     """Tests for the Column model."""
 
-    @pytest.mark.parametrize("context", [None, {}])
-    def test_column_requires_table_context(
-        self, context: dict[str, str] | None
-    ) -> None:
-        """Report a missing table name instead of failing on missing context."""
-        with pytest.raises(
-            exc.MissingTableNameError, match="Table name is not provided"
-        ):
-            m.Column.model_validate(
-                {
-                    "column_name": "id",
-                    "semantic_type": "generic_string",
-                    "etl_stages": ["raw"],
-                    "input_data_type": "str",
-                    "output_data_type": "str",
-                },
-                context=context,
-            )
-
     def test_column_valid(self) -> None:
         """Test that a column with valid attributes is created correctly."""
         table = create_table_metadata(
-            name="test_table",
+            table_name="test_table",
             file_formats=[
                 create_file_format(stage="raw"),
                 create_file_format(stage="curated"),
@@ -547,7 +533,7 @@ class TestColumn:
                 None,
                 "e",
                 False,
-                "Skipping allowed values check for 'id' as no allowed values are configured.",
+                "Skipping allowed values check for 'id' as no allowed values are configured",
             ),
         ],
     )
@@ -583,7 +569,7 @@ class TestFileFormat:
 
     def test_validate_stage_invalid(self, caplog: pytest.LogCaptureFixture) -> None:
         """Test that an invalid ETL stage raises an error."""
-        with pytest.raises(exc.InvalidStageError):
+        with pytest.raises(exc.InvalidStageError), m.log.with_table(""):
             create_file_format(stage="invalid")
 
         assert_log_record(
@@ -606,7 +592,7 @@ class TestFileFormat:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """Test that an invalid file format raises an error."""
-        with pytest.raises(exc.InvalidFormatError):
+        with pytest.raises(exc.InvalidFormatError), m.log.with_table(""):
             create_file_format(file_format="invalid")
 
         assert_log_record(
@@ -623,7 +609,7 @@ class TestTableMetaData:
     def test_table_metadata_valid(self) -> None:
         """Test that creating valid table metadata works correctly."""
         table_metadata = create_table_metadata(
-            name="test_table",
+            table_name="test_table",
             file_formats=[
                 create_file_format(stage="raw"),
                 create_file_format(stage="curated"),
@@ -640,7 +626,7 @@ class TestTableMetaData:
     def test_table_metadata_all_fields_unique_valid(self) -> None:
         """Test that all fields in the table metadata are unique."""
         create_table_metadata(
-            name="test_table",
+            table_name="test_table",
             file_formats=[
                 create_file_format(stage="raw"),
                 create_file_format(stage="curated"),
@@ -726,15 +712,10 @@ class TestTableMetaData:
 
         assert_log_record(
             caplog,
-            f"Duplicate file format stage found: '{duplicate_stage}'",
+            f"Duplicate file format stage: '{duplicate_stage}'",
             process="Metadata validation",
             table="test_table",
-        )
-        assert_log_record(
-            caplog,
-            "One or more file format stages are defined twice for the same table",
-            process="Metadata validation",
-            table="test_table",
+            field="file_format",
         )
 
     @pytest.mark.parametrize(
@@ -823,13 +804,13 @@ class TestTableMetaData:
         for stage in unreconciled_columns:
             assert_log_record(
                 caplog,
-                f"ETL stage '{stage}' is defined for columns, but not in the file formats",
+                f"ETL stage '{stage}' is defined for one or more columns, but not in the file formats",
                 process="Metadata validation",
                 table="test_table",
                 field="etl_stages",
             )
             assert (
-                f"The following ETL stages are defined for columns, but not in the file formats: [{', '.join(unreconciled_columns)}]"
+                f"The following ETL stages are defined for one or more columns, but not in the file formats: [{', '.join(unreconciled_columns)}]"
                 in str(exc_info.value)
             )
 
@@ -939,7 +920,7 @@ class TestTableMetaData:
 
         assert_log_record(
             caplog,
-            "No file format metadata is configured for stage 'invalid' for table 'test_table'",
+            "No file format is configured for stage 'invalid' for table 'test_table'",
             process="Get file format",
             table="test_table",
             field="file_format",
@@ -999,7 +980,7 @@ class TestTableMetaData:
 
         assert_log_record(
             caplog,
-            "Column 'invalid' was not found in the metadata for table 'test_table'.",
+            "Column 'invalid' is not defined for table 'test_table'",
             field="invalid",
             process="Get column",
             table="test_table",
@@ -1124,8 +1105,58 @@ class TestMetaData:
             table="invalid",
         )
 
+    def test_create_reference_tables(self) -> None:
+        """Test reference tables are generated for each table and column."""
+        metadata = m.MetaData(
+            pipeline="test",
+            tables={
+                "test_table": create_table_metadata(
+                    "test_table",
+                    [create_file_format(stage="raw")],
+                    [
+                        create_column(name="id", etl_stages=["raw"]),
+                        create_column(name="name", etl_stages=["raw"]),
+                    ],
+                )
+            },
+        )
+
+        table_references = metadata.create_reference_table_for_tables()
+        assert [reference.row(0, named=True) for reference in table_references] == [
+            {
+                "pipeline_name": "test",
+                "table_name": "test_table",
+                "description": "description",
+            }
+        ]
+
+        column_references = metadata.create_reference_table_for_columns()
+        assert [
+            reference.row(0, named=True)["column_name"]
+            for reference in column_references
+        ] == ["id", "name"]
+        assert all(
+            reference.row(0, named=True)["table_name"] == "test_table"
+            for reference in column_references
+        )
+
+    def test_validate_tables_empty(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Test that an empty tables dictionary is rejected and logged."""
+        message = "Tables dictionary cannot be empty."
+        with pytest.raises(ValidationError, match=re.escape(message)) as exc_info:
+            m.MetaData(pipeline="test", tables={})
+
+        assert exc_info.value.errors()[0]["loc"] == ("tables",)
+        assert_log_record(
+            caplog,
+            message,
+            process="Metadata validation",
+            table="test_table",
+            field="tables",
+        )
+
     def test_output_to_df(self) -> None:
-        """Test the output_to_df method of the MetaData class."""
+        """Test the OPG metadata export contains curated columns only."""
         metadata = m.MetaData(
             pipeline="test",
             tables={
@@ -1195,7 +1226,8 @@ def test_load_metadata_success(caplog: pytest.LogCaptureFixture) -> None:
     Also serves to validate a bespoke test metadata file which covers most/all use cases
     for the actual metadata (thus testing the models handles them correctly).
     """
-    metadata = m.load_metadata(Path("tests/data/metadata"), "test_pipeline")
+    with m.log.with_table(""):
+        metadata = m.load_metadata(Path("tests/data/metadata"), "test_pipeline")
 
     assert sorted(metadata.tables.keys()) == ["test_table", "test_table_2"]
     assert metadata.tables["test_table"].columns[0].column_name == "id"
@@ -1205,12 +1237,15 @@ def test_load_metadata_success(caplog: pytest.LogCaptureFixture) -> None:
 
     assert_log_record(
         caplog,
-        "Loading metadata for pipeline: 'test_pipeline'.",
+        "Loading 'test_pipeline' metadata",
         process="Load metadata",
         stage="Start",
     )
     assert_log_record(
-        caplog, "Finished loading metadata.", process="Load metadata", stage="End"
+        caplog,
+        "Finished loading 'test_pipeline' metadata",
+        process="Load metadata",
+        stage="End",
     )
 
 
@@ -1220,19 +1255,20 @@ def test_load_metadata_empty(caplog: pytest.LogCaptureFixture) -> None:
     Also serves to validate a bespoke test metadata file which covers most/all use cases
     for the actual metadata (thus testing the models handles them correctly).
     """
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError), m.log.with_table(""):
         m.load_metadata(Path("tests/data/meta_data"), "non-existent pipeline")
 
     assert_log_record(
         caplog,
-        "Loading metadata for pipeline: 'non-existent pipeline'.",
+        "Loading 'non-existent pipeline' metadata",
         process="Load metadata",
         stage="Start",
     )
     assert_log_record(
         caplog,
-        "No metadata was found for pipeline: 'non-existent pipeline'.",
+        "No metadata was found for pipeline: 'non-existent pipeline'",
         process="Load metadata",
+        stage="End",
     )
 
 
@@ -1326,6 +1362,19 @@ def test_output_metadata_as_csv() -> None:
 
     (output_path / "metadata.csv").unlink()
     output_path.rmdir()
+
+
+def test_table_metadata_requires_table_name_key() -> None:
+    """Reject the old table-level name key."""
+    with pytest.raises(ValidationError) as error:
+        m.TableMetaData.model_validate(
+            {"name": "test_table", "description": "", "file_formats": [], "columns": []}
+        )
+
+    assert {(item["loc"], item["type"]) for item in error.value.errors()} == {
+        (("table_name",), "missing"),
+        (("name",), "extra_forbidden"),
+    }
 
 
 def test_metadata_models_forbid_extra_fields() -> None:

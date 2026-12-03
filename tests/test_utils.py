@@ -7,6 +7,8 @@ import yaml
 from opg_pipeline_builder.logging.log import CustomLogFields
 from opg_pipeline_builder.models import metadata_model as m
 from opg_pipeline_builder.models.pipeline_config import PipelineConfig
+from opg_pipeline_builder.models.run_config import RunConfig
+from opg_pipeline_builder.models.settings_config import SettingsConfig
 
 
 ##################################
@@ -68,7 +70,7 @@ def create_file_format(
 
 
 def create_table_metadata(
-    name: str,
+    table_name: str,
     file_formats: list[m.FileFormat],
     columns: list[m.Column],
     description: str = "description",
@@ -77,14 +79,24 @@ def create_table_metadata(
     """Create a TableMetaData instance with the given parameters."""
     return m.TableMetaData.model_validate(
         {
-            "table_name": name,
+            "table_name": table_name,
             "description": description,
             "file_formats": file_formats,
             "columns": columns,
             **extra_fields,
         },
-        context={"table_name": name},
+        context={"table_name": table_name},
     )
+
+
+##########################
+# CREATE SETTINGS CONFIG #
+##########################
+
+
+def create_settings_config() -> SettingsConfig:
+    """Create a SettingsConfig instance with default or provided values."""
+    return SettingsConfig(ENV="test", PIPELINE="test_pipeline")
 
 
 ##########################
@@ -113,6 +125,27 @@ def create_pipeline_config(
     )
 
 
+#####################
+# CREATE RUN CONFIG #
+#####################
+
+
+def create_run_config(
+    name: str = "test_pipeline",
+    land_path: str = "s3://bucket-name/{{ env }}/{{ db }}/land/table-name",
+    archive_path: str = "s3://bucket-name/{{ env }}/{{ db }}/archive/table-name",
+    curated_path: str = "s3://bucket-name/{{ env }}/{{ db }}/curated/table-name",
+) -> RunConfig:
+    """Create a RunConfig instance with default or provided values."""
+    return RunConfig(
+        env="test",
+        name=name,
+        land_path=land_path,
+        archive_path=archive_path,
+        curated_path=curated_path,
+    )
+
+
 ##############################
 # TEST DATA OUTPUT FUNCTIONS #
 ##############################
@@ -136,11 +169,11 @@ def assert_log_record(
     stage: Literal["Start", "Processing", "End"] = "Processing",
 ) -> None:
     """Assert that a log message has the expected structured metadata."""
-    record = next(record for record in caplog.records if record.getMessage() == message)
-    if not record:
-        err = f"Log message '{message}' not found"
-        raise AssertionError(err)
-    assert record.__dict__["custom_fields"] == CustomLogFields(
+    record = next(
+        (record for record in caplog.records if record.getMessage() == message), None
+    )
+    assert record is not None, f"Log message '{message}' not found"
+    assert getattr(record, "custom_fields", None) == CustomLogFields(
         process=process,
         table=table,
         field=field,

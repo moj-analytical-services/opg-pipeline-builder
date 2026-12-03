@@ -1,6 +1,8 @@
 from logging import getLogger
+from pathlib import Path
 
 import polars as pl
+import yaml
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -9,7 +11,7 @@ from pydantic import (
 )
 
 from opg_pipeline_builder.logging import ModuleLogger
-from opg_pipeline_builder.models import modelling_exceptions as exc
+from opg_pipeline_builder.models import modelling_exceptions as m_exc
 from opg_pipeline_builder.models.utils import field_name
 from opg_pipeline_builder.validation.validators import (
     is_valid_identifier,
@@ -17,7 +19,7 @@ from opg_pipeline_builder.validation.validators import (
 )
 
 log = ModuleLogger(
-    logger=getLogger(__name__), process="Validating model", table="Pipeline config"
+    logger=getLogger(__name__), table="pipeline_config", process="Load pipeline config"
 )
 
 
@@ -43,9 +45,9 @@ class PipelineConfig(BaseModel):
         """Validate the pipeline name is a valid SQL/Athena identifier."""
         err = is_valid_identifier(value)
         if err:
-            err = f"Pipeline name '{value}' is invalid: {err}."
-            log.error(err, field=field_name(info))
-            raise exc.InvalidPipelineNameError(err)
+            err = f"Pipeline name '{value}' is invalid: {err}"
+            log.error(err, field=field_name(info), process="Validating pipeline config")
+            raise m_exc.InvalidPipelineNameError(err)
 
         return value
 
@@ -55,9 +57,9 @@ class PipelineConfig(BaseModel):
         """Validate the land, archive, and curated paths."""
         err = is_valid_s3_path_template(value, field_name(info))
         if err:
-            err = f"S3 path for field '{field_name(info)}' is invalid: {err}."
-            log.error(err, field=field_name(info))
-            raise exc.InvalidPathError(err)
+            err = f"S3 path for field '{field_name(info)}' is invalid: {err}"
+            log.error(err, field=field_name(info), process="Validating pipeline config")
+            raise m_exc.InvalidPathError(err)
 
         return value
 
@@ -71,3 +73,37 @@ class PipelineConfig(BaseModel):
                 "data_cadence": [self.data_cadence],
             }
         )
+
+
+def load_pipeline_config(config_dir: Path, name: str) -> PipelineConfig:
+    """Load the configuration for the specified pipeline.
+
+    Args:
+        config_dir (Path): The path to the folder containing the pipeline configuration files.
+        name (str): The name of the pipeline being run
+
+    Returns:
+        PipelineConfig: The loaded configuration for the pipeline.
+
+    Raises:
+        FileNotFoundError: If the configuration file for the specified pipeline is not found.
+        yaml.YAMLError: If there is an error parsing the YAML configuration file.
+    """
+    log.info("Loading '%s' pipeline configuration", name, stage="Start")
+
+    if not (config_dir / f"{name}.yml").exists():
+        err = f"Configuration for pipeline '{name}' not found in {config_dir}"
+        log.error(err)
+        raise FileNotFoundError(err)
+
+    try:
+        with (config_dir / f"{name}.yml").open(encoding="utf-8") as config_file:
+            config = yaml.safe_load(config_file)
+    except yaml.YAMLError as exc:
+        log.error("Failed to parse '%s' pipeline configuration: %s", name, exc)
+        raise
+
+    pipeline_config = PipelineConfig(**config)
+
+    log.info("Loaded '%s' pipeline configuration", name, stage="End")
+    return pipeline_config

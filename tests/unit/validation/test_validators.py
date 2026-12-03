@@ -5,7 +5,7 @@ from opg_pipeline_builder.validation import validators as v
 
 
 @pytest.mark.parametrize(
-    ("column_name"),
+    "column_name",
     [
         ("address"),
         ("full_address"),
@@ -107,9 +107,10 @@ def test_s3_path_template_invalid(
     assert err == exp_error
 
 
-def test_s3_path_valid() -> None:
+@pytest.mark.parametrize("env", ALLOWED_ENVS)
+def test_s3_path_valid(env: str) -> None:
     """Test that a valid S3 path returns an empty string."""
-    valid_path = "s3://bucket-name/test/my_pipeline/etl_stage/"
+    valid_path = f"s3://bucket-name/{env}/my_pipeline/etl_stage/"
     assert v.is_valid_s3_path(valid_path, "my_pipeline") == ""
 
 

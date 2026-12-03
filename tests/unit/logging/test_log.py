@@ -1747,11 +1747,18 @@ class TestModuleLogger:
         with pytest.raises((ValidationError, ValueError)):
             setattr(module_logger, name, value)
 
-    def test_with_table_success(self) -> None:
+    def test_with_table_context_manager_success(self) -> None:
         """Restore nested table overrides on normal exit without changing the logger default."""
         module_logger = create_module_logger(table="default")
+        context = module_logger.with_table("outer")
 
-        with module_logger.with_table("outer"):
+        assert isinstance(context, log.TableContextManager)
+        assert context.logger is module_logger
+        assert context.table == "outer"
+        assert context._token is None
+        with context as entered:
+            assert entered is context
+            assert context._token is not None
             assert module_logger._table_override.get() == "outer"
             with module_logger.with_table(""):
                 assert module_logger._table_override.get() == ""
@@ -1761,7 +1768,7 @@ class TestModuleLogger:
         assert module_logger._table_override.get() is None
         assert module_logger.table == "default"
 
-    def test_with_table_failure(self) -> None:
+    def test_with_table_context_manager_failure(self) -> None:
         """Restore the parent table after an exception without changing the default."""
         module_logger = create_module_logger(table="default")
         error = ValueError("body failed")
@@ -1782,6 +1789,115 @@ class TestModuleLogger:
             assert module_logger.table == "default"
         assert module_logger._table_override.get() is None
         assert module_logger.table == "default"
+
+    def test_with_table_decorator_success(self) -> None:
+        """Preserve callable metadata, arguments and results while restoring nested tables."""
+        module_logger = create_module_logger(table="default")
+        tables: list[str | None] = []
+
+        @module_logger.with_table("also_decorated")
+        def another_decorated_function(value: int, *, multiplier: int = 2) -> int:
+            """Function decorated with with_table."""
+            tables.append(module_logger._table_override.get())
+            return value * multiplier
+
+        def operation(value: int, *, multiplier: int = 2) -> int:
+            """Function decorated with with_table."""
+            tables.append(module_logger._table_override.get())
+            result = another_decorated_function(value, multiplier=multiplier)
+            assert isinstance(result, int)
+            tables.append(module_logger._table_override.get())
+            return result
+
+        decorated_function = module_logger.with_table("decorated")(operation)
+        assert decorated_function.__name__ == operation.__name__
+        assert decorated_function.__doc__ == operation.__doc__
+        assert inspect.signature(decorated_function) == inspect.signature(operation)
+        assert inspect.unwrap(decorated_function) is operation
+
+        tables.append(module_logger._table_override.get())
+        assert decorated_function(5, multiplier=4) == 20
+        tables.append(module_logger._table_override.get())
+        assert decorated_function(3) == 6
+        tables.append(module_logger._table_override.get())
+        assert tables == [
+            None,
+            "decorated",
+            "also_decorated",
+            "decorated",
+            None,
+            "decorated",
+            "also_decorated",
+            "decorated",
+            None,
+        ]
+        assert module_logger._table_override.get() is None
+        assert module_logger.table == "default"
+
+    def test_with_table_decorator_failure(self) -> None:
+        """Use with_table as a decorator to set table for entire function, but raise an error."""
+        module_logger = create_module_logger(table="default")
+        tables: list[str] = []
+
+        @module_logger.with_table("also_decorated")
+        def another_decorated_function() -> None:
+            """Function decorated with with_table."""
+            assert module_logger._table_override.get() == "also_decorated"
+            raise ValueError("Intentional error for testing")
+
+        @module_logger.with_table("decorated")
+        def decorated_function() -> None:
+            """Function decorated with with_table."""
+            tables.append(module_logger._table_override.get())  # type: ignore [arg-type]
+            try:
+                another_decorated_function()
+            except ValueError:
+                assert module_logger._table_override.get() == "decorated"
+                raise
+
+        tables.append(module_logger._table_override.get())  # type: ignore [arg-type]
+        with pytest.raises(ValueError, match="Intentional error for testing"):
+            decorated_function()
+        assert tables == [None, "decorated"]
+        assert module_logger._table_override.get() is None
+        assert module_logger.table == "default"
+
+    def test_with_table_nested_decorator_and_context_manager(self) -> None:
+        """Decorator and context manager work together seamlessly."""
+        module_logger = create_module_logger(table="default")
+        tables = []
+
+        @module_logger.with_table("also_decorated")
+        def another_decorated_function() -> None:
+            """Function decorated with with_table."""
+            tables.append(module_logger._table_override.get())
+
+        @module_logger.with_table("decorated")
+        def decorated_function() -> None:
+            """Function decorated with with_table containing nested context manager."""
+            tables.append(module_logger._table_override.get())
+
+            with module_logger.with_table("context"):
+                tables.append(module_logger._table_override.get())
+                another_decorated_function()
+
+            tables.append(module_logger._table_override.get())
+
+        decorated_function()
+
+        assert tables == [
+            "decorated",
+            "context",
+            "also_decorated",
+            "decorated",
+        ]
+        assert module_logger._table_override.get() is None
+
+    def test_with_table_no_override_uses_logger_default(self) -> None:
+        """Without with_table, logger uses its default table."""
+        module_logger = create_module_logger(table="my_table")
+        assert module_logger.get_table_value() == "my_table"
+        assert module_logger._table_override.get() is None
 
     @pytest.mark.parametrize(
         ("configured", "exception"),
@@ -2079,36 +2195,114 @@ class TestLoggingEndToEnd:
     @pytest.mark.parametrize(
         ("scenario", "batch_size"),
         [
-            ("context_manager", 10),
-            ("manual_flush", 10),
-            ("automatic_flush", 3),
-            ("explicit_shutdown", 10),
+            ("context_manager", 30),
+            ("manual_flush", 30),
+            ("automatic_flush", 12),
+            ("explicit_shutdown", 30),
         ],
     )
-    def test_logging_e2e_context_manager(
+    def test_logging_e2e_table_overrides(
         self,
         scenario: str,
         batch_size: int,
         s3: boto3.client,
     ) -> None:
-        """Persist expected INFO and ERROR rows through each lifecycle mode to raw and curated stores."""
+        """Persist expected INFO and ERROR rows through each lifecycle mode to raw and curated stores.
+
+        Tests all table override mechanisms (module level, context manager, decorator, call-level)
+        in a single pipeline-like scenario to verify the override hierarchy works end-to-end with
+        S3 persistence.
+        """
         controller = self.configure_logging(scenario, batch_size=batch_size)
 
         module_logger = log.ModuleLogger(
             logger=logging.getLogger(f"opg_pipeline_builder.e2e.{scenario}"),
             process="CtxMgr",
-            table="table",
+            table="module_table",
         )
 
         jsonl_handler = controller._handlers[0]
         assert isinstance(jsonl_handler, log.JsonlLogHandler)
 
         def write_logs() -> None:
-            """Emit the shared INFO and ERROR events for the selected lifecycle mode."""
-            module_logger.info("This is info", field="info")
+            """Emit logs using different override mechanisms, simulating a realistic pipeline."""
+
+            module_logger.info("Log with module-level table", field="module_level")
             module_logger.error(
-                "This is error", field="error", exc_info=ValueError("Error")
+                "Error with module-level table",
+                field="module_level",
+                exc_info=ValueError("Module error"),
             )
+
+            with module_logger.with_table("context_table"):
+                module_logger.info(
+                    "Log within context manager", field="context_override"
+                )
+                module_logger.error(
+                    "Error within context manager",
+                    field="context_override",
+                    exc_info=ValueError("Context error"),
+                )
+            module_logger.info("After context", field="nested_override")
+
+            @module_logger.with_table("decorator_table")
+            def process_with_decorator() -> None:
+                """Simulates a function that should log to decorator_table."""
+                module_logger.info(
+                    "Log within decorated function", field="decorator_override"
+                )
+                module_logger.error(
+                    "Error within decorated function",
+                    field="decorator_override",
+                    exc_info=ValueError("Decorator error"),
+                )
+
+            process_with_decorator()
+            module_logger.info("After decorator", field="nested_override")
+
+            module_logger.info(
+                "Log with explicit call-level table",
+                field="call_override",
+                table="call_table",
+            )
+            module_logger.error(
+                "Error with explicit call-level table",
+                field="call_override",
+                table="call_table",
+                exc_info=ValueError("Call error"),
+            )
+            module_logger.info("After call override", field="nested_override")
+
+            @module_logger.with_table("inner_decorator_table")
+            def inner_decorated_log() -> None:
+                module_logger.info("In inner decorator", field="nested_override")
+                module_logger.error(
+                    "Error with nested call override",
+                    field="nested_override",
+                    table="nested_call_table",
+                    exc_info=ValueError("Nested call error"),
+                )
+                module_logger.info("After nested call", field="nested_override")
+
+            @module_logger.with_table("outer_decorator_table")
+            def outer_decorated_log() -> None:
+                module_logger.info("In outer decorator", field="nested_override")
+                with module_logger.with_table("inner_table"):
+                    module_logger.info("Log in nested context", field="nested_override")
+                    module_logger.error(
+                        "Error in nested context",
+                        field="nested_override",
+                        exc_info=ValueError("Nested error"),
+                    )
+                    inner_decorated_log()
+                    module_logger.info("After inner decorator", field="nested_override")
+                module_logger.info("After inner context", field="nested_override")
+
+            with module_logger.with_table("outer_table"):
+                module_logger.info("In outer context", field="nested_override")
+                outer_decorated_log()
+                module_logger.info("After outer decorator", field="nested_override")
+            module_logger.info("After outer context", field="nested_override")
 
         try:
             with (
@@ -2127,12 +2321,119 @@ class TestLoggingEndToEnd:
         assert controller._is_shutdown
         assert jsonl_handler._closed
 
+        # Build expected events verifying all override mechanisms persisted correctly
         expected_events = [
-            self.expected_e2e_event(error_type="info", process="CtxMgr"),
+            # Module-level (1-2)
             self.expected_e2e_event(
-                error_type="error", process="CtxMgr", exception="ValueError: Error"
+                error_type="info",
+                process="CtxMgr",
+                message="Log with module-level table",
+                table="module_table",
+                field="module_level",
+            ),
+            self.expected_e2e_event(
+                error_type="error",
+                process="CtxMgr",
+                message="Error with module-level table",
+                table="module_table",
+                field="module_level",
+                exception="ValueError: Module error",
+            ),
+            # Context manager (3-4)
+            self.expected_e2e_event(
+                error_type="info",
+                process="CtxMgr",
+                message="Log within context manager",
+                table="context_table",
+                field="context_override",
+            ),
+            self.expected_e2e_event(
+                error_type="error",
+                process="CtxMgr",
+                message="Error within context manager",
+                table="context_table",
+                field="context_override",
+                exception="ValueError: Context error",
+            ),
+            # Decorator (5-6)
+            self.expected_e2e_event(
+                error_type="info",
+                process="CtxMgr",
+                message="Log within decorated function",
+                table="decorator_table",
+                field="decorator_override",
+            ),
+            self.expected_e2e_event(
+                error_type="error",
+                process="CtxMgr",
+                message="Error within decorated function",
+                table="decorator_table",
+                field="decorator_override",
+                exception="ValueError: Decorator error",
+            ),
+            # Call-level explicit (7-8)
+            self.expected_e2e_event(
+                error_type="info",
+                process="CtxMgr",
+                message="Log with explicit call-level table",
+                table="call_table",
+                field="call_override",
+            ),
+            self.expected_e2e_event(
+                error_type="error",
+                process="CtxMgr",
+                message="Error with explicit call-level table",
+                table="call_table",
+                field="call_override",
+                exception="ValueError: Call error",
+            ),
+            # Nested contexts (9-10)
+            self.expected_e2e_event(
+                error_type="info",
+                process="CtxMgr",
+                message="Log in nested context",
+                table="inner_table",
+                field="nested_override",
+            ),
+            self.expected_e2e_event(
+                error_type="error",
+                process="CtxMgr",
+                message="Error in nested context",
+                table="inner_table",
+                field="nested_override",
+                exception="ValueError: Nested error",
+            ),
+            self.expected_e2e_event(
+                error_type="error",
+                process="CtxMgr",
+                message="Error with nested call override",
+                table="nested_call_table",
+                field="nested_override",
+                exception="ValueError: Nested call error",
             ),
         ]
+        expected_events.extend(
+            self.expected_e2e_event(
+                error_type="info",
+                process="CtxMgr",
+                message=message,
+                table=table,
+                field="nested_override",
+            )
+            for message, table in [
+                ("After context", "module_table"),
+                ("After decorator", "module_table"),
+                ("After call override", "module_table"),
+                ("In outer context", "outer_table"),
+                ("In outer decorator", "outer_decorator_table"),
+                ("In inner decorator", "inner_decorator_table"),
+                ("After nested call", "inner_decorator_table"),
+                ("After inner decorator", "inner_table"),
+                ("After inner context", "outer_decorator_table"),
+                ("After outer decorator", "outer_table"),
+                ("After outer context", "module_table"),
+            ]
+        )
 
         raw_events = self.read_jsonl_rows(s3, f"e2e/{scenario}/raw/")
         self.assert_e2e_events_match(raw_events, expected_events)
@@ -2141,10 +2442,11 @@ class TestLoggingEndToEnd:
         self.assert_e2e_events_match(curated_events, expected_events)
 
     def test_threaded_logging(self, s3: boto3.client) -> None:
-        """Persist concurrent default, scoped, and explicit-table events in raw and curated stores."""
+        """Persist concurrent table overrides and nested scopes in raw and curated stores."""
         worker_count = 4
+        batch_size = 4
 
-        controller = self.configure_logging("threaded", batch_size=4)
+        controller = self.configure_logging("threaded", batch_size=batch_size)
         handler = controller._handlers[0]
         assert isinstance(handler, log.JsonlLogHandler)
 
@@ -2156,11 +2458,20 @@ class TestLoggingEndToEnd:
         barrier = Barrier(worker_count)
 
         def log_from_worker(worker: int) -> None:
-            """Emit fallback, scoped, and explicit-table events for one worker."""
-            barrier.wait(timeout=5)
-            module_logger.info("default-%s", worker, field="default_field")
-            with module_logger.with_table(f"scoped_{worker}"):
-                module_logger.info("scoped-%s", worker, field="scoped_field")
+            """Exercise each table override and its restoration in one worker."""
+
+            def emit(name: str) -> None:
+                module_logger.info(f"{name}-{worker}", field=f"{name}_field")
+
+            @module_logger.with_table(f"decorator_{worker}")
+            def decorated_log() -> None:
+                barrier.wait(timeout=10)
+                emit("decorator")
+
+            @module_logger.with_table(f"inner_decorator_{worker}")
+            def inner_decorated_log() -> None:
+                barrier.wait(timeout=10)
+                emit("inner_decorator")
                 module_logger.error(
                     "explicit-%s",
                     worker,
@@ -2168,6 +2479,37 @@ class TestLoggingEndToEnd:
                     field="explicit_field",
                     exc_info=ValueError(f"thread failure {worker}"),
                 )
+                emit("inner_decorator_restored")
+
+            @module_logger.with_table(f"outer_decorator_{worker}")
+            def outer_decorated_log() -> None:
+                barrier.wait(timeout=10)
+                emit("outer_decorator")
+                with module_logger.with_table(f"inner_context_{worker}"):
+                    barrier.wait(timeout=10)
+                    emit("inner_context")
+                    inner_decorated_log()
+                    emit("inner_context_restored")
+                emit("outer_decorator_restored")
+
+            barrier.wait(timeout=10)
+            emit("default")
+            module_logger.info(
+                f"call-{worker}", table=f"call_{worker}", field="call_field"
+            )
+            emit("default_after_call")
+            decorated_log()
+            emit("default_after_decorator")
+            with module_logger.with_table(f"context_{worker}"):
+                barrier.wait(timeout=10)
+                emit("context")
+            emit("default_after_context")
+            with module_logger.with_table(f"outer_context_{worker}"):
+                barrier.wait(timeout=10)
+                emit("outer_context")
+                outer_decorated_log()
+                emit("outer_context_restored")
+            emit("default_after_nested")
 
         def write_logs() -> None:
             """Run all workers concurrently and propagate any worker exception."""
@@ -2177,7 +2519,7 @@ class TestLoggingEndToEnd:
                     for worker in range(worker_count)
                 ]
                 for future in futures:
-                    future.result(timeout=10)
+                    future.result(timeout=30)
 
         try:
             with (
@@ -2193,36 +2535,71 @@ class TestLoggingEndToEnd:
             if not controller._is_shutdown:
                 controller.shutdown()
 
-        expected_events = []
+        expected_events: list[dict[str, Any]] = []
         for worker in range(worker_count):
+            expected_tables = {
+                "default": "fallback_table",
+                "call": f"call_{worker}",
+                "default_after_call": "fallback_table",
+                "decorator": f"decorator_{worker}",
+                "default_after_decorator": "fallback_table",
+                "context": f"context_{worker}",
+                "default_after_context": "fallback_table",
+                "outer_context": f"outer_context_{worker}",
+                "outer_decorator": f"outer_decorator_{worker}",
+                "inner_context": f"inner_context_{worker}",
+                "inner_decorator": f"inner_decorator_{worker}",
+                "inner_decorator_restored": f"inner_decorator_{worker}",
+                "inner_context_restored": f"inner_context_{worker}",
+                "outer_decorator_restored": f"outer_decorator_{worker}",
+                "outer_context_restored": f"outer_context_{worker}",
+                "default_after_nested": "fallback_table",
+            }
             expected_events.extend(
-                [
-                    self.expected_e2e_event(
-                        "info",
-                        "Threaded",
-                        message=f"default-{worker}",
-                        table="fallback_table",
-                        field="default_field",
-                    ),
-                    self.expected_e2e_event(
-                        "info",
-                        "Threaded",
-                        message=f"scoped-{worker}",
-                        table=f"scoped_{worker}",
-                        field="scoped_field",
-                    ),
-                    self.expected_e2e_event(
-                        "error",
-                        "Threaded",
-                        exception=f"ValueError: thread failure {worker}",
-                        message=f"explicit-{worker}",
-                        table=f"explicit_{worker}",
-                        field="explicit_field",
-                    ),
-                ]
+                self.expected_e2e_event(
+                    "info",
+                    "Threaded",
+                    message=f"{name}-{worker}",
+                    table=table,
+                    field=f"{name}_field",
+                )
+                for name, table in expected_tables.items()
+            )
+            expected_events.append(
+                self.expected_e2e_event(
+                    "error",
+                    "Threaded",
+                    exception=f"ValueError: thread failure {worker}",
+                    message=f"explicit-{worker}",
+                    table=f"explicit_{worker}",
+                    field="explicit_field",
+                )
             )
 
-        raw_events = self.read_jsonl_rows(s3, "e2e/threaded/raw/")
+        raw_prefix = "e2e/threaded/raw/"
+        objects = s3.list_objects_v2(Bucket=DEFAULT_BUCKET, Prefix=raw_prefix).get(
+            "Contents", []
+        )
+        raw_keys = {obj["Key"] for obj in objects if obj["Key"].endswith(".jsonl")}
+        record_count = len(expected_events) + 1  # Includes the configuration record.
+        part_count = (record_count + batch_size - 1) // batch_size
+        key_directory = handler._create_key_directory(raw_prefix)
+        expected_keys = [
+            f"{key_directory}{os.getpid()}_{handler._writer_id}_{part}.jsonl"
+            for part in range(part_count)
+        ]
+        assert raw_keys == set(expected_keys)
+
+        raw_events = []
+        for part, key in enumerate(expected_keys):
+            body = s3.get_object(Bucket=DEFAULT_BUCKET, Key=key)["Body"].read()
+            rows = [json.loads(line) for line in body.decode("utf-8").splitlines()]
+            assert len(rows) == min(batch_size, record_count - part * batch_size)
+            raw_events.extend(rows)
+
+        assert raw_events[0]["process"] == "Configuration"
+        assert raw_events[0]["message"] == "Logging configured successfully."
+        assert len(raw_events) == record_count
         self.assert_e2e_events_match(raw_events, expected_events)
 
         curated_events = self.read_curated_rows("e2e/threaded/curated")

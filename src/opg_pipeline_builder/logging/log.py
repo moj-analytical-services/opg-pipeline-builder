@@ -7,12 +7,13 @@ import threading
 import time
 import traceback
 import uuid
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from datetime import UTC, datetime
+from functools import wraps
 from types import TracebackType
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, TypeVar
 
 import awswrangler as wr
 import boto3
@@ -738,6 +739,52 @@ def configure_logging(
     return LoggingController(root_logger, [jsonl_handler, stream_handler])
 
 
+F = TypeVar("F", bound=Callable)  # type: ignore[type-arg]
+
+
+class TableContextManager:
+    """Dual-purpose context manager and decorator for setting table.
+
+    Can be used as a context manager to temporarily override the table for all log calls:
+        with logger.with_table("pipeline"):
+            logger.info("Loading...")
+
+    Or as a decorator to set the table for an entire function:
+        @logger.with_table("pipeline")
+        def load_config():
+            logger.info("Loading...")
+
+    Table overrides respect nesting and threading via ContextVar, so concurrent
+    threads sharing the same ModuleLogger never interfere with each other.
+    """
+
+    def __init__(self, logger: "ModuleLogger", table: str):
+        self.logger = logger
+        self.table = table
+        self._token: Token[str | None] | None = None
+
+    def __enter__(self) -> Self:
+        """Context manager entry: set the table override for this thread/task."""
+        self._token = self.logger._table_override.set(self.table)
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        """Context manager exit: restore the previous table override."""
+        if self._token is None:
+            raise RuntimeError("TableContextManager has not been entered.")
+        self.logger._table_override.reset(self._token)
+
+    def __call__(self, func: Callable[..., Any]) -> Callable[..., Any]:
+        """Decorator usage: wrap function to set table during execution."""
+
+        @wraps(func)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            with self:
+                return func(*args, **kwargs)
+
+        return wrapper
+
+
 class ModuleLogger(BaseModel):
     """Wrap a logger so every record carries validated custom fields.
 
@@ -761,20 +808,28 @@ class ModuleLogger(BaseModel):
         extra="forbid", arbitrary_types_allowed=True, validate_assignment=True
     )
 
-    @contextmanager
-    def with_table(self, table: str) -> Generator[None]:
-        """Set the table for log calls made in this thread/task within this block.
+    def with_table(self, table: str) -> TableContextManager:
+        """Set the table for log calls in this block or function.
 
-        The value is held in a ContextVar, so concurrent threads/tasks sharing the
-        ModuleLogger never see each other's table, and nested blocks restore the
-        previous value on exit. New threads (including ThreadPoolExecutor workers)
-        start with no active block, so they fall back to the logger's table.
+        Can be used as a context manager to temporarily override the table:
+            with log.with_table("pipeline"):
+                log.info("Loading...")
+
+        Or as a decorator to set the table for an entire function:
+            @log.with_table("pipeline")
+            def load_pipeline_config(...):
+                log.info("Loading...")
+
+        The table override is stored in a ContextVar, so nested blocks and
+        concurrent threads/tasks never interfere with each other.
+
+        Args:
+            table: The table name to set for this block or function.
+
+        Returns:
+            TableContextManager instance that works as both a context manager and decorator.
         """
-        token = self._table_override.set(table)
-        try:
-            yield
-        finally:
-            self._table_override.reset(token)
+        return TableContextManager(self, table)
 
     def _require_logging_configured(self) -> None:
         """Raise if the JSONL handler is not attached to the root logger."""

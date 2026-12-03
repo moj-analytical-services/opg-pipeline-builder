@@ -4,7 +4,7 @@ from pathlib import Path
 from opg_pipeline_builder.logging import ModuleLogger
 from opg_pipeline_builder.models.pipeline_config import load_pipeline_config
 from opg_pipeline_builder.models.run_config import RunConfig, create_run_config
-from opg_pipeline_builder.models.settings_config import SettingsConfig
+from opg_pipeline_builder.models.settings_config import create_settings_config
 
 log = ModuleLogger(logger=getLogger(__name__), process="Configure pipeline run")
 
@@ -20,10 +20,7 @@ def setup_run_config(config_dir: Path) -> RunConfig:
     """
     log.info("Beginning configuration", stage="Start")
 
-    with log.with_table("settings"):
-        log.info("Loading DAG settings")
-        settings = SettingsConfig()
-        log.info("Loaded DAG settings")
+    settings = create_settings_config()
     pipeline = load_pipeline_config(config_dir=config_dir, name=settings.PIPELINE)
     run_config = create_run_config(pipeline=pipeline, settings=settings)
 

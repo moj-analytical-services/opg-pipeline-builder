@@ -17,7 +17,7 @@ def test_create_run_config(caplog: pytest.LogCaptureFixture) -> None:
         github_repo="https://github.com/user/repo",
         data_cadence="daily",
     )
-    settings = SettingsConfig(ENV="test", PIPELINE_NAME="test_pipeline")
+    settings = SettingsConfig(ENV="test", PIPELINE="test_pipeline")
     run_config = create_run_config(pipeline=pipeline, settings=settings)
 
     assert run_config.env == "test"

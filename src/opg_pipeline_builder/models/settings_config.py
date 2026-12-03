@@ -3,7 +3,7 @@
 from logging import getLogger
 
 from pydantic import ValidationInfo, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings
 
 from opg_pipeline_builder.constants import ALLOWED_ENVS
 from opg_pipeline_builder.logging import ModuleLogger
@@ -20,12 +20,6 @@ class SettingsConfig(BaseSettings):
 
     ENV: str
     PIPELINE: str
-
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
 
     @field_validator("ENV")
     @classmethod

@@ -8,7 +8,7 @@ def is_valid_identifier(identifier: str) -> str:
     - Must not be empty
     - Must not contain any whitespace characters
     - Must contain only lowercase ASCII letters, digits, and underscores
-    - Must not start with a number of underscore
+    - Must not start with a number or underscore
     - Must be lowercase
     - Must not exceed 63 characters
 

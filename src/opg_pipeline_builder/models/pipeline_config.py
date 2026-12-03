@@ -19,9 +19,7 @@ from opg_pipeline_builder.validation.validators import (
 )
 
 log = ModuleLogger(
-    logger=getLogger(__name__),
-    table="pipeline config",
-    process="Load pipeline config",
+    logger=getLogger(__name__), table="pipeline config", process="Load pipeline config"
 )
 
 
@@ -77,11 +75,11 @@ class PipelineConfig(BaseModel):
         )
 
 
-def load_pipeline_config(configs_folder: Path, name: str) -> PipelineConfig:
+def load_pipeline_config(config_dir: Path, name: str) -> PipelineConfig:
     """Load the configuration for the specified pipeline.
 
     Args:
-        configs_folder (Path): The path to the folder containing the pipeline configuration files.
+        config_dir (Path): The path to the folder containing the pipeline configuration files.
         name (str): The name of the pipeline being run
 
     Returns:
@@ -93,13 +91,13 @@ def load_pipeline_config(configs_folder: Path, name: str) -> PipelineConfig:
     """
     log.info("Loading '%s' pipeline configuration", name, stage="Start")
 
-    if not (configs_folder / f"{name}.yml").exists():
-        err = f"Configuration for pipeline '{name}' not found in {configs_folder}"
+    if not (config_dir / f"{name}.yml").exists():
+        err = f"Configuration for pipeline '{name}' not found in {config_dir}"
         log.error(err)
         raise FileNotFoundError(err)
 
     try:
-        with (configs_folder / f"{name}.yml").open(encoding="utf-8") as config_file:
+        with (config_dir / f"{name}.yml").open(encoding="utf-8") as config_file:
             config = yaml.safe_load(config_file)
     except yaml.YAMLError as exc:
         log.error("Failed to parse '%s' pipeline configuration: %s", name, exc)

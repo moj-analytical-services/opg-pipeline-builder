@@ -1,10 +1,13 @@
 import re
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 from opg_pipeline_builder.models import modelling_exceptions as exc
-from tests.test_utils import assert_log_record, create_pipeline_config
+from opg_pipeline_builder.models.pipeline_config import load_pipeline_config
+from tests.test_utils import assert_log_record, create_pipeline_config, output_yaml_data
 
 
 class TestPipelineConfig:
@@ -42,7 +45,7 @@ class TestPipelineConfig:
             caplog,
             message="Pipeline name '1_invalid_name' is invalid: Invalid identifier",
             process="Validating pipeline config",
-            table="Pipeline config",
+            table="pipeline config",
             field="name",
             stage="Processing",
         )
@@ -88,7 +91,7 @@ class TestPipelineConfig:
             caplog,
             message="S3 path for field 'land_path' is invalid: Error found",
             process="Validating pipeline config",
-            table="Pipeline config",
+            table="pipeline config",
             field="land_path",
             stage="Processing",
         )
@@ -104,3 +107,81 @@ class TestPipelineConfig:
         assert row["description"] == config.description
         assert row["github_repo"] == config.github_repo
         assert row["data_cadence"] == config.data_cadence
+
+
+def test_load_pipeline_config_success(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that the pipeline configuration is loaded successfully."""
+    pipeline_config = create_pipeline_config()
+    config_path = tmp_path / f"{pipeline_config.name}.yml"
+    output_yaml_data(config_path, pipeline_config.model_dump(mode="json"))
+
+    assert load_pipeline_config(tmp_path, pipeline_config.name) == pipeline_config
+    assert_log_record(
+        caplog,
+        f"Loading '{pipeline_config.name}' pipeline configuration",
+        table="pipeline config",
+        process="Load pipeline config",
+        stage="Start",
+    )
+    assert_log_record(
+        caplog,
+        f"Loaded '{pipeline_config.name}' pipeline configuration",
+        table="pipeline config",
+        process="Load pipeline config",
+        stage="End",
+    )
+
+
+def test_load_pipeline_config_file_not_found(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that loading a non-existent pipeline configuration raises FileNotFoundError."""
+    pipeline_name = "non_existent_pipeline"
+
+    with pytest.raises(FileNotFoundError):
+        load_pipeline_config(tmp_path, pipeline_name)
+
+    assert_log_record(
+        caplog,
+        f"Loading '{pipeline_name}' pipeline configuration",
+        process="Load pipeline config",
+        table="pipeline config",
+        stage="Start",
+    )
+    assert_log_record(
+        caplog,
+        f"Configuration for pipeline '{pipeline_name}' not found in {tmp_path}",
+        table="pipeline config",
+        process="Load pipeline config",
+    )
+
+
+def test_load_pipeline_config_yaml_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that loading a pipeline configuration with YAML errors raises yaml.YAMLError."""
+    pipeline_config = create_pipeline_config()
+    config_path = tmp_path / f"{pipeline_config.name}.yml"
+    output_yaml_data(config_path, pipeline_config.model_dump(mode="json"))
+
+    with (
+        patch("yaml.safe_load", side_effect=yaml.YAMLError("mocked error")),
+        pytest.raises(yaml.YAMLError, match="mocked error"),
+    ):
+        load_pipeline_config(tmp_path, pipeline_config.name)
+
+    assert_log_record(
+        caplog,
+        f"Loading '{pipeline_config.name}' pipeline configuration",
+        table="pipeline config",
+        process="Load pipeline config",
+        stage="Start",
+    )
+    assert_log_record(
+        caplog,
+        f"Failed to parse '{pipeline_config.name}' pipeline configuration: mocked error",
+        table="pipeline config",
+        process="Load pipeline config",
+    )

@@ -34,6 +34,29 @@ def test_render_s3_path_valid() -> None:
         assert mock_valid.call_count == 1
 
 
+def test_render_s3_path_fail(caplog: pytest.LogCaptureFixture) -> None:
+    """Test that the render process failing generates a ValueError."""
+    with (
+        patch(
+            "opg_pipeline_builder.models.utils.Template.render",
+            side_effect=Exception("Render error"),
+        ),
+        pytest.raises(ValueError, match="Error rendering S3 path:"),
+    ):
+        u.render_s3_path(
+            "s3://bucket-name/{{ env }}/{{ db }}/land",
+            env="dev",
+            db=None,  # type: ignore [arg-type]
+        )
+
+    assert_log_record(
+        caplog,
+        "Error rendering S3 path: Render error",
+        process="Render S3 path",
+        field="s3_path",
+    )
+
+
 def test_render_s3_path_missing_args() -> None:
     """Test that the S3 path is correctly rendered."""
     with (

@@ -16,8 +16,13 @@ def field_name(info: ValidationInfo) -> str:
 
 def render_s3_path(s3_path: str, env: str, db: str) -> str:
     """Render an S3 path using Jinja2 templates and the provided context."""
-    template_path: Template = Template(s3_path, undefined=StrictUndefined)
-    rendered_path = template_path.render(env=env, db=db)
+    try:
+        template_path: Template = Template(s3_path, undefined=StrictUndefined)
+        rendered_path = template_path.render(env=env, db=db)
+    except Exception as e:
+        msg = f"Error rendering S3 path: {e}"
+        log.error(msg, process="Render S3 path", field="s3_path")
+        raise ValueError(msg) from e
 
     err = is_valid_s3_path(rendered_path, db)
     if err:

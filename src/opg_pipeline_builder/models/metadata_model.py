@@ -398,6 +398,18 @@ class MetaData(BaseModel):
     pipeline: str
     tables: dict[str, TableMetaData]
 
+    @field_validator("tables")
+    @classmethod
+    def validate_tables(
+        cls, value: dict[str, TableMetaData], info: ValidationInfo
+    ) -> dict[str, TableMetaData]:
+        """Validate that the tables dictionary is not empty."""
+        if not value:
+            err = "Tables dictionary cannot be empty."
+            log.error(err, field=field_name(info))
+            raise ValueError(err)
+        return value
+
     def get_table_metadata(self, table: str) -> TableMetaData:
         """Retrieve the TableMetaData object for a specific table.
 

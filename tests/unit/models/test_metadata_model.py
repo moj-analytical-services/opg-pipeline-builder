@@ -1105,8 +1105,58 @@ class TestMetaData:
             table="invalid",
         )
 
+    def test_create_reference_tables(self) -> None:
+        """Test reference tables are generated for each table and column."""
+        metadata = m.MetaData(
+            pipeline="test",
+            tables={
+                "test_table": create_table_metadata(
+                    "test_table",
+                    [create_file_format(stage="raw")],
+                    [
+                        create_column(name="id", etl_stages=["raw"]),
+                        create_column(name="name", etl_stages=["raw"]),
+                    ],
+                )
+            },
+        )
+
+        table_references = metadata.create_reference_table_for_tables()
+        assert [reference.row(0, named=True) for reference in table_references] == [
+            {
+                "pipeline_name": "test",
+                "table_name": "test_table",
+                "description": "description",
+            }
+        ]
+
+        column_references = metadata.create_reference_table_for_columns()
+        assert [
+            reference.row(0, named=True)["column_name"]
+            for reference in column_references
+        ] == ["id", "name"]
+        assert all(
+            reference.row(0, named=True)["table_name"] == "test_table"
+            for reference in column_references
+        )
+
+    def test_validate_tables_empty(self, caplog: pytest.LogCaptureFixture) -> None:
+        """Test that an empty tables dictionary is rejected and logged."""
+        message = "Tables dictionary cannot be empty."
+        with pytest.raises(ValidationError, match=re.escape(message)) as exc_info:
+            m.MetaData(pipeline="test", tables={})
+
+        assert exc_info.value.errors()[0]["loc"] == ("tables",)
+        assert_log_record(
+            caplog,
+            message,
+            process="Metadata validation",
+            table="test_table",
+            field="tables",
+        )
+
     def test_output_to_df(self) -> None:
-        """Test the output_to_df method of the MetaData class."""
+        """Test the OPG metadata export contains curated columns only."""
         metadata = m.MetaData(
             pipeline="test",
             tables={
